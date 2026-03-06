@@ -1,0 +1,184 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model User {
+  id             String   @id @default(uuid()) @db.Uuid
+  email          String   @unique
+  username       String   @unique @db.VarChar(30)
+  displayName    String   @db.VarChar(50)
+  bio            String?  @db.VarChar(160)
+  avatarUrl      String?
+  headerUrl      String?
+  location       String?  @db.VarChar(30)
+  website        String?  @db.VarChar(100)
+  birthDate      DateTime?
+  isVerified     Boolean  @default(false)
+  isPrivate      Boolean  @default(false)
+
+  // Denormalized counts (maintained by DB triggers)
+  followersCount Int @default(0)
+  followingCount Int @default(0)
+  tweetsCount    Int @default(0)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  tweets            Tweet[]
+  likes             Like[]
+  bookmarks         Bookmark[]
+  followers         Follow[]       @relation("following") // users who follow this user
+  following         Follow[]       @relation("follower")  // users this user follows
+  notificationsReceived Notification[] @relation("recipient")
+  notificationsActed    Notification[] @relation("actor")
+
+  @@map("users")
+}
+
+enum TweetType {
+  TWEET
+  REPLY
+  RETWEET   // See "Retweet Design Trade-off" note below
+  QUOTE
+}
+
+model Tweet {
+  id        String    @id @default(uuid()) @db.Uuid
+  authorId  String    @db.Uuid
+  content   String?   @db.VarChar(280)
+  type      TweetType @default(TWEET)
+
+  // Self-referential relations
+  parentTweetId String? @db.Uuid
+  retweetOfId   String? @db.Uuid
+  quoteTweetId  String? @db.Uuid
+
+  mediaUrls String[] @default([]) // max 4 enforced in application
+
+  // Denormalized counts
+  likesCount     Int @default(0)
+  retweetsCount  Int @default(0)
+  repliesCount   Int @default(0)
+  quotesCount    Int @default(0)
+  bookmarksCount Int @default(0)
+
+  isDeleted Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  // Relations
+  author       User    @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  parentTweet  Tweet?  @relation("replies", fields: [parentTweetId], references: [id], onDelete: SetNull)
+  replies      Tweet[] @relation("replies")
+  retweetOf    Tweet?  @relation("retweets", fields: [retweetOfId], references: [id], onDelete: SetNull)
+  retweets     Tweet[] @relation("retweets")
+  quoteTweet   Tweet?  @relation("quotes", fields: [quoteTweetId], references: [id], onDelete: SetNull)
+  quotes       Tweet[] @relation("quotes")
+
+  likes         Like[]
+  bookmarks     Bookmark[]
+  notifications Notification[]
+  tweetHashtags TweetHashtag[]
+
+  @@index([authorId, createdAt(sort: Desc)])
+  @@index([parentTweetId])
+  @@index([createdAt(sort: Desc)])
+  @@map("tweets")
+}
+
+model Like {
+  userId  String @db.Uuid
+  tweetId String @db.Uuid
+
+  createdAt DateTime @default(now())
+
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tweet Tweet @relation(fields: [tweetId], references: [id], onDelete: Cascade)
+
+  @@id([userId, tweetId])
+  @@index([tweetId])
+  @@map("likes")
+}
+
+model Follow {
+  followerId  String @db.Uuid
+  followingId String @db.Uuid
+
+  createdAt DateTime @default(now())
+
+  follower  User @relation("follower", fields: [followerId], references: [id], onDelete: Cascade)
+  following User @relation("following", fields: [followingId], references: [id], onDelete: Cascade)
+
+  @@id([followerId, followingId])
+  @@index([followingId])
+  @@map("follows")
+}
+
+enum NotificationType {
+  LIKE
+  RETWEET
+  QUOTE
+  REPLY
+  FOLLOW
+  MENTION
+}
+
+model Notification {
+  id          String           @id @default(uuid()) @db.Uuid
+  recipientId String           @db.Uuid
+  actorId     String           @db.Uuid
+  type        NotificationType
+  tweetId     String?          @db.Uuid
+  read        Boolean          @default(false)
+
+  createdAt DateTime @default(now())
+
+  recipient User   @relation("recipient", fields: [recipientId], references: [id], onDelete: Cascade)
+  actor     User   @relation("actor", fields: [actorId], references: [id], onDelete: Cascade)
+  tweet     Tweet? @relation(fields: [tweetId], references: [id], onDelete: Cascade)
+
+  @@index([recipientId, read, createdAt(sort: Desc)])
+  @@map("notifications")
+}
+
+model Hashtag {
+  id         String @id @default(uuid()) @db.Uuid
+  name       String @unique // stored lowercase, no #
+  tweetCount Int    @default(0)
+
+  createdAt DateTime @default(now())
+
+  tweetHashtags TweetHashtag[]
+
+  @@map("hashtags")
+}
+
+model TweetHashtag {
+  tweetId   String @db.Uuid
+  hashtagId String @db.Uuid
+
+  tweet   Tweet   @relation(fields: [tweetId], references: [id], onDelete: Cascade)
+  hashtag Hashtag @relation(fields: [hashtagId], references: [id], onDelete: Cascade)
+
+  @@id([tweetId, hashtagId])
+  @@index([hashtagId])
+  @@map("tweet_hashtags")
+}
+
+model Bookmark {
+  userId  String @db.Uuid
+  tweetId String @db.Uuid
+
+  createdAt DateTime @default(now())
+
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tweet Tweet @relation(fields: [tweetId], references: [id], onDelete: Cascade)
+
+  @@id([userId, tweetId])
+  @@index([tweetId])
+  @@map("bookmarks")
+}

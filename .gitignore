@@ -39,3 +39,14 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+/app/generated/prisma
+prisma/*.db
+
+# screenshots/audit images
+*.png
+
+# claude/playwright working files
+.playwright-mcp/
+SCRATCHPAD.md
+ALL_PROMPTS.md
